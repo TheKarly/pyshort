@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>pyshort · сокращатель ссылок</title>
+    <style>
+      :root {
+        --bg: #0b0f19;
+        --card: #111726;
+        --line: #1f2937;
+        --text: #e5e7eb;
+        --muted: #94a3b8;
+        --accent: #00ff88;
+        --blue: #4f8cff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(1200px 600px at 50% -10%, #15203a, var(--bg));
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 48px 16px;
+      }
+      h1 { margin: 0; font-size: 2rem; }
+      h1 .dot { color: var(--accent); }
+      .sub { color: var(--muted); margin: 8px 0 28px; }
+      .card {
+        width: 100%;
+        max-width: 640px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 22px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+      }
+      form { display: flex; gap: 10px; flex-wrap: wrap; }
+      input {
+        flex: 1 1 240px;
+        background: #0b1120;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        color: var(--text);
+        padding: 12px 14px;
+        font-size: 15px;
+        outline: none;
+      }
+      input:focus { border-color: var(--accent); }
+      input.code { flex: 0 0 150px; }
+      button {
+        background: linear-gradient(135deg, #7c3aed, var(--blue));
+        color: #fff;
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 18px;
+        font-weight: 600;
+        font-size: 15px;
+        cursor: pointer;
+        transition: transform 0.15s, box-shadow 0.15s;
+      }
+      button:hover { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(79, 140, 255, 0.35); }
+      .links { width: 100%; max-width: 640px; margin-top: 24px; display: grid; gap: 10px; }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px 14px;
+      }
+      .row .short { color: var(--accent); font-weight: 600; text-decoration: none; word-break: break-all; }
+      .row .full { color: var(--muted); font-size: 13px; word-break: break-all; }
+      .row .clicks {
+        flex: 0 0 auto; font-size: 12px; color: var(--blue);
+        border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px;
+      }
+      .row .del {
+        background: none; border: 0; color: #ef4444; cursor: pointer; font-size: 18px; padding: 0 4px;
+      }
+      .empty { color: var(--muted); text-align: center; padding: 16px; }
+      .toast {
+        position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+        background: #064e3b; color: #d1fae5; padding: 10px 16px; border-radius: 10px;
+        opacity: 0; transition: opacity 0.2s; pointer-events: none;
+      }
+      .toast.show { opacity: 1; }
+      footer { color: var(--muted); font-size: 13px; margin-top: 28px; }
+      footer a { color: var(--blue); }
+    </style>
+  </head>
+  <body>
+    <h1>pyshort<span class="dot">.</span></h1>
+    <p class="sub">Сокращай длинные ссылки. FastAPI&nbsp;+&nbsp;SQLite.</p>
+
+    <div class="card">
+      <form id="form">
+        <input id="url" type="url" placeholder="https://очень-длинная-ссылка..." required />
+        <input id="code" class="code" type="text" placeholder="свой код (опц.)" />
+        <button type="submit">Сократить</button>
+      </form>
+    </div>
+
+    <div class="links" id="links"></div>
+
+    <div class="toast" id="toast"></div>
+
+    <footer>
+      API-документация: <a href="/docs">/docs</a> · pet-project by Iuven
+    </footer>
+
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const toast = (msg) => {
+        const t = $("#toast");
+        t.textContent = msg;
+        t.classList.add("show");
+        setTimeout(() => t.classList.remove("show"), 1800);
+      };
+
+      async function load() {
+        const res = await fetch("/api/links");
+        const links = await res.json();
+        const box = $("#links");
+        if (!links.length) {
+          box.innerHTML = '<div class="empty">Пока нет ссылок — создай первую ☝️</div>';
+          return;
+        }
+        box.innerHTML = links
+          .map(
+            (l) => `
+            <div class="row">
+              <div>
+                <a class="short" href="${l.short_url}" target="_blank" rel="noreferrer">${l.short_url}</a>
+                <div class="full">${l.url}</div>
+              </div>
+              <span class="clicks">${l.clicks} кликов</span>
+              <button class="del" data-code="${l.code}" title="Удалить">×</button>
+            </div>`
+          )
+          .join("");
+      }
+
+      $("#form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const url = $("#url").value.trim();
+        const custom_code = $("#code").value.trim() || null;
+        const res = await fetch("/api/shorten", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, custom_code }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          await navigator.clipboard?.writeText(data.short_url).catch(() => {});
+          toast("Готово! Ссылка скопирована");
+          $("#url").value = "";
+          $("#code").value = "";
+          load();
+        } else {
+          const err = await res.json().catch(() => ({}));
+          toast(err.detail || "Ошибка");
+        }
+      });
+
+      $("#links").addEventListener("click", async (e) => {
+        const btn = e.target.closest(".del");
+        if (!btn) return;
+        await fetch(`/api/links/${btn.dataset.code}`, { method: "DELETE" });
+        toast("Удалено");
+        load();
+      });
+
+      load();
+    </script>
+  </body>
+</html>
